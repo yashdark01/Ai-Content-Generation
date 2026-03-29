@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>AI Platform — Full Architecture Documentation</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Sora:wght@300;400;600;700&display=swap');
+  :root {
+    --bg: #0d0f14; --surface: #161820; --surface2: #1e2028;
+    --border: rgba(255,255,255,0.08); --border2: rgba(255,255,255,0.14);
+    --text: #e8eaf0; --muted: #8b8fa8; --dim: #555870;
+    --blue: #4f90f0; --blue-dim: rgba(79,144,240,0.12);
+    --teal: #3ecfaa; --teal-dim: rgba(62,207,170,0.12);
+    --purple: #a78bfa; --purple-dim: rgba(167,139,250,0.12);
+    --amber: #f5b942; --amber-dim: rgba(245,185,66,0.12);
+    --coral: #f07060; --coral-dim: rgba(240,112,96,0.12);
+    --green: #5ec469; --green-dim: rgba(94,196,105,0.12);
+    --gray-dim: rgba(255,255,255,0.05);
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { background: var(--bg); color: var(--text); font-family: 'Sora', sans-serif; font-size: 15px; line-height: 1.75; }
+  
+  /* Layout */
+  .page { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
+  
+  /* Sidebar */
+  nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--border); padding: 2rem 1.25rem; }
+  .nav-logo { font-size: 13px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--blue); margin-bottom: 2rem; }
+  .nav-section { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); margin: 1.5rem 0 0.5rem; }
+  nav a { display: block; font-size: 13px; color: var(--muted); text-decoration: none; padding: 4px 8px; border-radius: 6px; transition: all 0.15s; }
+  nav a:hover { color: var(--text); background: var(--border); }
+  
+  /* Main content */
+  main { max-width: 860px; padding: 3rem 3.5rem; }
+  
+  /* Typography */
+  h1 { font-size: 2.2rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.2; margin-bottom: 0.5rem; }
+  h1 span { color: var(--blue); }
+  .subtitle { color: var(--muted); font-size: 1rem; font-weight: 300; margin-bottom: 3rem; }
+  h2 { font-size: 1.4rem; font-weight: 600; letter-spacing: -0.02em; margin: 3rem 0 1rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 1.05rem; font-weight: 600; color: var(--text); margin: 2rem 0 0.75rem; }
+  h4 { font-size: 0.9rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin: 1.5rem 0 0.5rem; }
+  p { color: var(--muted); margin-bottom: 1rem; }
+  strong { color: var(--text); font-weight: 600; }
+  
+  /* Code */
+  code { font-family: 'IBM Plex Mono', monospace; font-size: 12.5px; background: var(--surface2); border: 1px solid var(--border); padding: 2px 6px; border-radius: 4px; color: var(--teal); }
+  pre { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem 1.5rem; overflow-x: auto; margin: 1.25rem 0; }
+  pre code { background: none; border: none; padding: 0; color: var(--text); font-size: 13px; line-height: 1.65; }
+  
+  /* Badges / tags */
+  .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 20px; letter-spacing: 0.04em; margin-right: 6px; margin-bottom: 4px; }
+  .badge-blue   { background: var(--blue-dim);   color: var(--blue); }
+  .badge-teal   { background: var(--teal-dim);   color: var(--teal); }
+  .badge-purple { background: var(--purple-dim); color: var(--purple); }
+  .badge-amber  { background: var(--amber-dim);  color: var(--amber); }
+  .badge-coral  { background: var(--coral-dim);  color: var(--coral); }
+  .badge-green  { background: var(--green-dim);  color: var(--green); }
+  
+  /* Layer cards */
+  .layer-card { border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; margin: 1.25rem 0; position: relative; overflow: hidden; }
+  .layer-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px; }
+  .layer-blue::before   { background: var(--blue); }
+  .layer-teal::before   { background: var(--teal); }
+  .layer-purple::before { background: var(--purple); }
+  .layer-amber::before  { background: var(--amber); }
+  .layer-coral::before  { background: var(--coral); }
+  .layer-green::before  { background: var(--green); }
+  .layer-gray::before   { background: var(--dim); }
+  .layer-card h3 { margin-top: 0; }
+  
+  /* Step list */
+  .step-list { list-style: none; counter-reset: step; }
+  .step-list li { counter-increment: step; display: flex; gap: 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
+  .step-list li:last-child { border-bottom: none; }
+  .step-num { flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--blue-dim); color: var(--blue); font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 2px; }
+  .step-body { color: var(--muted); font-size: 14px; }
+  .step-body strong { color: var(--text); }
+  
+  /* Two-col grid */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
+  
+  /* Table */
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 1.25rem 0; }
+  th { text-align: left; padding: 8px 12px; background: var(--surface2); color: var(--text); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; border-bottom: 1px solid var(--border); }
+  td { padding: 9px 12px; border-bottom: 1px solid var(--border); color: var(--muted); vertical-align: top; }
+  tr:last-child td { border-bottom: none; }
+  
+  /* Flow diagram inline */
+  .flow-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 1rem 0; }
+  .flow-box { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font-size: 13px; color: var(--text); white-space: nowrap; }
+  .flow-arrow { color: var(--dim); font-size: 18px; }
+  
+  /* Callout */
+  .callout { border-left: 3px solid var(--blue); background: var(--blue-dim); border-radius: 0 8px 8px 0; padding: 0.75rem 1rem; margin: 1rem 0; font-size: 14px; color: var(--muted); }
+  .callout strong { color: var(--blue); }
+  
+  /* Divider */
+  hr { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+
+  /* Cover bar */
+  .cover-bar { display: flex; gap: 1rem; flex-wrap: wrap; margin: 1.5rem 0 2.5rem; padding: 1.25rem 1.5rem; background: var(--surface); border-radius: 10px; border: 1px solid var(--border); }
+  .cover-stat { text-align: center; }
+  .cover-stat .val { font-size: 1.5rem; font-weight: 700; display: block; }
+  .cover-stat .lbl { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.06em; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<!-- Sidebar -->
+<nav>
+  <div class="nav-logo">AI Platform Docs</div>
+  <div class="nav-section">Overview</div>
+  <a href="#summary">Executive summary</a>
+  <a href="#stack">Tech stack</a>
+  <a href="#e2e">End-to-end flow</a>
+  <div class="nav-section">Layers</div>
+  <a href="#frontend">1. Frontend</a>
+  <a href="#api">2. API gateway</a>
+  <a href="#ai">3. AI orchestration</a>
+  <a href="#gemini">4. Gemini API</a>
+  <a href="#storage">5. Storage &amp; queues</a>
+  <a href="#export">6. Export pipeline</a>
+  <div class="nav-section">Infrastructure</div>
+  <a href="#docker">Docker Compose</a>
+  <a href="#minio">MinIO</a>
+  <a href="#redis">Redis</a>
+  <a href="#postgres">PostgreSQL</a>
+  <div class="nav-section">Cross-cutting</div>
+  <a href="#streaming">SSE streaming</a>
+  <a href="#state">State management</a>
+  <a href="#auth">Auth &amp; rate limiting</a>
+  <a href="#observability">Observability</a>
+  <div class="nav-section">Reference</div>
+  <a href="#env">Environment vars</a>
+  <a href="#api-ref">API reference</a>
+</nav>
+
+<main>
+  <h1>AI Platform<br/><span>Architecture &amp; Technical Documentation</span></h1>
+  <p class="subtitle">Next.js 14 · Python FastAPI · LangChain · LangGraph · Google Gemini · MinIO</p>
+
+  <div class="cover-bar">
+    <div class="cover-stat"><span class="val" style="color:var(--blue)">5</span><span class="lbl">Architecture layers</span></div>
+    <div class="cover-stat"><span class="val" style="color:var(--teal)">3</span><span class="lbl">LangGraph agents</span></div>
+    <div class="cover-stat"><span class="val" style="color:var(--amber)">4+</span><span class="lbl">Gemini models</span></div>
+    <div class="cover-stat"><span class="val" style="color:var(--coral)">SSE</span><span class="lbl">Real-time stream</span></div>
+    <div class="cover-stat"><span class="val" style="color:var(--purple)">3</span><span class="lbl">Export formats</span></div>
+    <div class="cover-stat"><span class="val" style="color:var(--green)">Docker</span><span class="lbl">Self-hosted infra</span></div>
+  </div>
+
+  <!-- ─── SUMMARY ─────────────────────────────────────── -->
+  <h2 id="summary">1. Executive Summary</h2>
+  <p>This platform is a production-grade AI-powered report generation system. The user writes a prompt in the browser, selects a Google Gemini model, and the backend runs a multi-agent LangGraph workflow that streams the generated content token-by-token back to the frontend via Server-Sent Events. Users can then export the report to PDF, DOCX, or CSV through an asynchronous worker pipeline backed by MinIO object storage.</p>
+  <p>The architecture is built for <strong>real latency</strong> (SSE streaming), <strong>real scale</strong> (async job queues, Redis checkpointing), and <strong>enterprise deployability</strong> (fully containerised, self-hosted MinIO, no vendor lock-in).</p>
+
+  <!-- ─── STACK ─────────────────────────────────────────── -->
+  <h2 id="stack">2. Technology Stack</h2>
+  <table>
+    <tr><th>Concern</th><th>Technology</th><th>Role</th></tr>
+    <tr><td>Frontend framework</td><td><code>Next.js 14</code> App Router</td><td>SSR, routing, API routes, SSE consumer</td></tr>
+    <tr><td>UI &amp; styles</td><td>Tailwind CSS · shadcn/ui</td><td>Design system, components</td></tr>
+    <tr><td>Frontend state</td><td>Redux Toolkit · RTK Query</td><td>UI state + server cache + SSE patch</td></tr>
+    <tr><td>Backend runtime</td><td>Python 3.11 · FastAPI</td><td>REST API, SSE streaming, job dispatch</td></tr>
+    <tr><td>AI orchestration</td><td>LangChain · LangGraph</td><td>Multi-agent graph, tool calls, state</td></tr>
+    <tr><td>AI inference</td><td>Google Gemini API</td><td>Text generation, model selected by user</td></tr>
+    <tr><td>Object storage</td><td>MinIO</td><td>Payload staging, final document storage</td></tr>
+    <tr><td>Job queue</td><td>BullMQ · Redis</td><td>Async export jobs</td></tr>
+    <tr><td>Database</td><td>PostgreSQL</td><td>Users, sessions, job metadata</td></tr>
+    <tr><td>Auth</td><td>JWT (PyJWT)</td><td>Stateless auth on every API call</td></tr>
+    <tr><td>Observability</td><td>OpenTelemetry · LangSmith</td><td>Tracing, metrics, LLM evals</td></tr>
+    <tr><td>Containerisation</td><td>Docker · Docker Compose</td><td>Local dev + production parity</td></tr>
+  </table>
+
+  <!-- ─── E2E FLOW ───────────────────────────────────────── -->
+  <h2 id="e2e">3. End-to-End Request Flow</h2>
+  <p>Every user interaction follows two paths: the <strong>generation path</strong> (prompt → stream) and the <strong>export path</strong> (report → file). Here are all 13 steps in detail.</p>
+
+  <h3>Generation path (steps 1–7)</h3>
+  <ol class="step-list">
+    <li><span class="step-num">1</span><div class="step-body"><strong>User submits prompt.</strong> The Next.js frontend sends <code>POST /api/generate</code> with <code>{ prompt, model, thread_id }</code>. The model field is whatever the user selected from the Gemini model dropdown (e.g. <code>gemini-2.0-flash</code>).</div></li>
+    <li><span class="step-num">2</span><div class="step-body"><strong>FastAPI validates the request.</strong> The JWT middleware authenticates the token. The Redis-backed rate limiter checks RPM and token quotas. If both pass, the request is forwarded to the LangGraph invocation layer.</div></li>
+    <li><span class="step-num">3</span><div class="step-body"><strong>LangGraph graph is invoked.</strong> FastAPI calls <code>graph.astream(state)</code> where <code>state</code> contains the prompt, selected model name, thread ID, and conversation history. The Supervisor node reads intent and routes to the appropriate agent(s).</div></li>
+    <li><span class="step-num">4</span><div class="step-body"><strong>Gemini API is called.</strong> Each agent (Researcher or Writer) calls Gemini with its own system prompt and the shared context. The model specified by the frontend is passed directly: <code>model=gemini-2.0-flash-exp</code>. Gemini streams tokens back.</div></li>
+    <li><span class="step-num">5</span><div class="step-body"><strong>Writer agent yields token chunks.</strong> As the Writer agent receives token chunks from Gemini, it immediately yields them as LangGraph stream events without buffering the full response.</div></li>
+    <li><span class="step-num">6</span><div class="step-body"><strong>FastAPI emits SSE events.</strong> The FastAPI streaming endpoint reads each LangGraph yield and emits it as an SSE frame: <code>data: {"token": "...", "done": false}\n\n</code>. The final frame sends <code>{"done": true}</code>.</div></li>
+    <li><span class="step-num">7</span><div class="step-body"><strong>RTK Query patches the UI in real time.</strong> The frontend's RTK Query <code>onCacheEntryAdded</code> hook holds an open <code>EventSource</code>. Every SSE token triggers <code>updateCacheData</code> (an Immer-backed diff patch), appending the new token to the cached report string. React re-renders only the changed text node — no flicker, no full re-render.</div></li>
+  </ol>
+
+  <h3>Export path (steps 8–13)</h3>
+  <ol class="step-list">
+    <li><span class="step-num">8</span><div class="step-body"><strong>User clicks Export.</strong> The frontend sends <code>POST /api/export</code> with <code>{ report_id, format: "pdf" | "docx" | "csv" }</code>.</div></li>
+    <li><span class="step-num">9</span><div class="step-body"><strong>FastAPI stages the payload to MinIO.</strong> The raw JSON report payload is written to the <code>staging</code> bucket with key <code>jobs/{job_id}/payload.json</code>. This decouples the API from the worker.</div></li>
+    <li><span class="step-num">10</span><div class="step-body"><strong>Job metadata pushed to BullMQ.</strong> A lightweight job <code>{ job_id, minio_key, format, user_id }</code> is pushed to the <code>export-queue</code> Redis queue. The API immediately returns <code>202 Accepted</code> with the <code>job_id</code>.</div></li>
+    <li><span class="step-num">11</span><div class="step-body"><strong>Worker picks up the job.</strong> A Node.js BullMQ worker pulls the job, fetches the JSON from MinIO, and runs the appropriate engine: <code>pdfmake</code> (PDF), <code>docxtemplater</code> (DOCX), or <code>json2csv</code> (CSV). The output is streamed back to the MinIO <code>outputs</code> bucket using multipart upload.</div></li>
+    <li><span class="step-num">12</span><div class="step-body"><strong>Job status update.</strong> The worker updates the job record in PostgreSQL (<code>status: "complete"</code>, <code>output_key</code>). FastAPI notifies the browser via SSE polling.</div></li>
+    <li><span class="step-num">13</span><div class="step-body"><strong>Browser downloads the file.</strong> FastAPI generates a presigned MinIO URL (15-minute TTL) and returns it to the browser. The user's browser follows the URL and downloads the document directly from MinIO.</div></li>
+  </ol>
+
+  <!-- ─── FRONTEND ──────────────────────────────────────── -->
+  <h2 id="frontend">4. Frontend Layer — Next.js 14</h2>
+
+  <div class="layer-card layer-blue">
+    <h3>App Router structure</h3>
+    <p>The app uses the Next.js 14 App Router. Server components handle data fetching and initial HTML generation. Client components handle interactive UI like the chat input, streaming output, and model selector.</p>
+    <pre><code>app/
+├── (auth)/
+│   ├── login/page.tsx
+│   └── register/page.tsx
+├── dashboard/
+│   ├── layout.tsx           ← persistent sidebar
+│   ├── page.tsx             ← report list
+│   └── [id]/page.tsx        ← report view + chat
+├── api/
+│   ├── generate/route.ts    ← SSE proxy to Python backend
+│   ├── export/route.ts      ← export job dispatcher
+│   └── status/[id]/route.ts ← job polling
+└── components/
+    ├── ModelSelector.tsx
+    ├── ChatInput.tsx
+    ├── StreamingOutput.tsx
+    └── ExportMenu.tsx</code></pre>
+  </div>
+
+  <h3>Model Selector component</h3>
+  <p>The user picks the Gemini model before submitting. The selection is stored in Redux and sent with every request. The backend passes it directly to LangChain's <code>ChatGoogleGenerativeAI</code>.</p>
+  <pre><code>// ModelSelector.tsx
+const models = [
+  { id: "gemini-2.0-flash-exp",     label: "Gemini 2.0 Flash",    badge: "Fastest" },
+  { id: "gemini-1.5-pro-latest",    label: "Gemini 1.5 Pro",      badge: "Best quality" },
+  { id: "gemini-1.5-flash-latest",  label: "Gemini 1.5 Flash",    badge: "Balanced" },
+  { id: "gemini-1.0-pro",           label: "Gemini 1.0 Pro",      badge: "Stable" },
+]
+// Dispatched to Redux: dispatch(setModel(modelId))</code></pre>
+
+  <h3>SSE streaming in RTK Query</h3>
+  <pre><code>// store/reportApi.ts
+generateReport: builder.query({
+  queryFn: () => ({ data: { tokens: "", done: false } }),
+  async onCacheEntryAdded(arg, { updateCacheData, cacheDataLoaded, cacheEntryRemoved }) {
+    const source = new EventSource(`/api/generate?prompt=${arg.prompt}&model=${arg.model}`)
+    source.onmessage = (e) => {
+      const { token, done } = JSON.parse(e.data)
+      updateCacheData((draft) => {
+        draft.tokens += token
+        draft.done = done
+      })
+      if (done) source.close()
+    }
+    await cacheEntryRemoved
+    source.close()
+  }
+})</code></pre>
+
+  <!-- ─── API ──────────────────────────────────────── -->
+  <h2 id="api">5. API Gateway Layer — FastAPI</h2>
+
+  <div class="layer-card layer-teal">
+    <h3>Project structure</h3>
+    <pre><code>backend/
+├── main.py                  ← FastAPI app entry
+├── routers/
+│   ├── generate.py          ← SSE streaming endpoint
+│   ├── export.py            ← export job submission
+│   └── status.py            ← job status polling
+├── middleware/
+│   ├── auth.py              ← JWT verification
+│   └── rate_limit.py        ← Redis token bucket
+├── services/
+│   ├── langgraph_service.py ← graph invocation
+│   ├── minio_service.py     ← object storage client
+│   └── queue_service.py     ← BullMQ job submission
+└── models/
+    ├── request_models.py
+    └── response_models.py</code></pre>
+  </div>
+
+  <h3>SSE streaming endpoint</h3>
+  <pre><code># routers/generate.py
+@router.get("/api/generate")
+async def generate_stream(prompt: str, model: str, thread_id: str, user=Depends(get_current_user)):
+    async def event_generator():
+        async for chunk in langgraph_service.stream(prompt, model, thread_id):
+            yield f"data: {json.dumps({'token': chunk.content, 'done': False})}\n\n"
+        yield f"data: {json.dumps({'done': True})}\n\n"
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})</code></pre>
+
+  <!-- ─── AI ──────────────────────────────────────── -->
+  <h2 id="ai">6. AI Orchestration Layer — LangGraph</h2>
+
+  <div class="layer-card layer-purple">
+    <h3>Graph definition</h3>
+    <pre><code># services/langgraph_service.py
+from langgraph.graph import StateGraph, END
+from langchain_google_genai import ChatGoogleGenerativeAI
+
+class GraphState(TypedDict):
+    messages: list
+    model: str        # ← set by frontend
+    task: str
+    context: str
+    tokens_used: int
+
+def build_graph():
+    g = StateGraph(GraphState)
+    g.add_node("supervisor",  supervisor_node)
+    g.add_node("researcher",  researcher_node)
+    g.add_node("writer",      writer_node)
+    g.set_entry_point("supervisor")
+    g.add_conditional_edges("supervisor", route_task, {
+        "research": "researcher",
+        "write":    "writer",
+        "end":      END,
+    })
+    g.add_edge("researcher", "supervisor")
+    g.add_edge("writer",     END)
+    # Redis checkpointing for state persistence
+    checkpointer = RedisCheckpointSaver(redis_url=settings.REDIS_URL)
+    return g.compile(checkpointer=checkpointer)</code></pre>
+
+    <h3>Dynamic model selection in each node</h3>
+    <pre><code># Each agent reads the model from shared state — set by the frontend
+async def writer_node(state: GraphState):
+    llm = ChatGoogleGenerativeAI(
+        model=state["model"],            # e.g. "gemini-1.5-pro-latest"
+        google_api_key=settings.GEMINI_API_KEY,
+        streaming=True,
+        temperature=0.7,
+    )
+    async for chunk in llm.astream(state["messages"]):
+        yield chunk   # → forwarded to SSE</code></pre>
+  </div>
+
+  <h3>Agent responsibilities</h3>
+  <table>
+    <tr><th>Agent</th><th>Responsibility</th><th>Tools available</th></tr>
+    <tr><td>Supervisor</td><td>Reads user intent, decides routing (research vs write vs end), tracks remaining turns</td><td>None — logic only</td></tr>
+    <tr><td>Researcher</td><td>Gathers context: web search, RAG vector lookup, DB queries</td><td>web_search, vector_retrieve, sql_query</td></tr>
+    <tr><td>Writer</td><td>Synthesises all gathered context into final structured report, streams output</td><td>None — generation only</td></tr>
+  </table>
+
+  <!-- ─── GEMINI ──────────────────────────────────────── -->
+  <h2 id="gemini">7. Google Gemini API Integration</h2>
+
+  <div class="layer-card layer-amber">
+    <p>The frontend model selector drives <strong>which Gemini model</strong> is used for every call. The selected model name is passed through the Redux store → API request body → GraphState → each LangChain <code>ChatGoogleGenerativeAI</code> instantiation. No hardcoding anywhere in the backend.</p>
+    <h3>Available models (frontend dropdown)</h3>
+    <table>
+      <tr><th>Model ID</th><th>Best for</th><th>Context window</th></tr>
+      <tr><td><code>gemini-2.0-flash-exp</code></td><td>Fastest responses, low latency chat</td><td>1M tokens</td></tr>
+      <tr><td><code>gemini-1.5-pro-latest</code></td><td>Complex reasoning, long documents</td><td>2M tokens</td></tr>
+      <tr><td><code>gemini-1.5-flash-latest</code></td><td>Balanced speed and quality</td><td>1M tokens</td></tr>
+      <tr><td><code>gemini-1.0-pro</code></td><td>Stable, well-tested baseline</td><td>32K tokens</td></tr>
+    </table>
+    <h3>LangChain binding</h3>
+    <pre><code>from langchain_google_genai import ChatGoogleGenerativeAI
+
+llm = ChatGoogleGenerativeAI(
+    model=state["model"],
+    google_api_key=os.environ["GEMINI_API_KEY"],
+    streaming=True,
+    convert_system_message_to_human=True,   # Gemini quirk
+    temperature=0.7,
+    max_output_tokens=8192,
+)</code></pre>
+    <div class="callout"><strong>Note:</strong> Gemini requires <code>convert_system_message_to_human=True</code> when using LangChain's standard message format because the Gemini API does not natively support a system role in the same way as OpenAI-compatible models.</div>
+  </div>
+
+  <!-- ─── MINIO ──────────────────────────────────────── -->
+  <h2 id="minio">8. MinIO Object Storage</h2>
+
+  <div class="layer-card layer-coral">
+    <p>MinIO is the self-hosted S3-compatible object store running inside Docker. All sensitive generated documents stay on-premise — nothing is sent to AWS S3 or any external cloud.</p>
+    <h3>Bucket layout</h3>
+    <table>
+      <tr><th>Bucket</th><th>Contents</th><th>TTL</th></tr>
+      <tr><td><code>ai-staging</code></td><td>Raw JSON report payload before export processing</td><td>24 hours</td></tr>
+      <tr><td><code>ai-outputs</code></td><td>Final PDF / DOCX / CSV files ready for download</td><td>7 days</td></tr>
+      <tr><td><code>ai-assets</code></td><td>Logos, templates, brand assets used in export</td><td>Permanent</td></tr>
+    </table>
+    <h3>Python client</h3>
+    <pre><code># services/minio_service.py
+from minio import Minio
+
+client = Minio(
+    settings.MINIO_ENDPOINT,        # e.g. "minio:9000"
+    access_key=settings.MINIO_KEY,
+    secret_key=settings.MINIO_SECRET,
+    secure=False,                   # True in production with TLS
+)
+
+async def stage_payload(job_id: str, data: dict) -> str:
+    key = f"jobs/{job_id}/payload.json"
+    buf = json.dumps(data).encode()
+    client.put_object("ai-staging", key, io.BytesIO(buf), len(buf),
+                      content_type="application/json")
+    return key
+
+def get_presigned_url(bucket: str, key: str, expires=timedelta(minutes=15)) -> str:
+    return client.presigned_get_object(bucket, key, expires=expires)</code></pre>
+  </div>
+
+  <!-- ─── EXPORT ──────────────────────────────────────── -->
+  <h2 id="export">9. Export Pipeline</h2>
+
+  <div class="layer-card layer-gray">
+    <p>Export is 100% asynchronous. The API returns immediately; the worker processes in the background; the browser polls for completion.</p>
+    <div class="flow-row">
+      <span class="flow-box">API: write to MinIO</span><span class="flow-arrow">→</span>
+      <span class="flow-box">Push to BullMQ</span><span class="flow-arrow">→</span>
+      <span class="flow-box">Worker picks job</span><span class="flow-arrow">→</span>
+      <span class="flow-box">Run engine</span><span class="flow-arrow">→</span>
+      <span class="flow-box">Stream to MinIO</span><span class="flow-arrow">→</span>
+      <span class="flow-box">Presigned URL</span>
+    </div>
+    <h3>Export engines</h3>
+    <table>
+      <tr><th>Format</th><th>Engine</th><th>Notes</th></tr>
+      <tr><td>PDF</td><td><code>pdfmake</code> (Node.js)</td><td>Declarative JSON → PDF. No headless browser required. Memory-efficient for text-heavy reports.</td></tr>
+      <tr><td>DOCX</td><td><code>docxtemplater</code> (Node.js)</td><td>Template-based. Loop and conditional tags. Supports corporate branded templates.</td></tr>
+      <tr><td>CSV</td><td><code>json2csv</code> (Node.js)</td><td>Flat table export of structured report data.</td></tr>
+    </table>
+    <h3>Worker process</h3>
+    <pre><code>// workers/exportWorker.ts  (Node.js BullMQ)
+import { Worker } from 'bullmq'
+const worker = new Worker('export-queue', async (job) => {
+  const { jobId, minioKey, format } = job.data
+  const payload = await minioClient.getObject('ai-staging', minioKey)
+  const buffer  = await runEngine(format, payload)  // pdf / docx / csv
+  await minioClient.putObject('ai-outputs', `jobs/${jobId}/report.${format}`, buffer)
+  await db.update('export_jobs').set({ status: 'complete' }).where({ id: jobId })
+}, { connection: redisConnection })</code></pre>
+  </div>
+
+  <!-- ─── STREAMING ──────────────────────────────────────── -->
+  <h2 id="streaming">10. SSE Streaming Architecture</h2>
+  <p>The system uses <strong>Server-Sent Events (SSE)</strong> — not WebSockets — because generation is unidirectional (server → client) and SSE works seamlessly through proxies and CDNs without upgrade negotiation.</p>
+
+  <div class="grid2">
+    <div class="layer-card layer-teal" style="margin:0">
+      <h3>FastAPI side</h3>
+      <p>Uses <code>StreamingResponse</code> with <code>text/event-stream</code>. The generator <code>yield</code>s each LangGraph chunk. The <code>X-Accel-Buffering: no</code> header disables Nginx buffering so tokens arrive in real time.</p>
+    </div>
+    <div class="layer-card layer-blue" style="margin:0">
+      <h3>Next.js side</h3>
+      <p>The Next.js Route Handler proxies the SSE stream from FastAPI. The browser's <code>EventSource</code> connects to the Next.js route, keeping the GEMINI_API_KEY and backend URL server-side only.</p>
+    </div>
+  </div>
+
+  <!-- ─── STATE ──────────────────────────────────────── -->
+  <h2 id="state">11. Frontend State Management</h2>
+  <table>
+    <tr><th>State type</th><th>Tool</th><th>What it holds</th></tr>
+    <tr><td>Selected Gemini model</td><td>Redux slice</td><td><code>uiSlice.selectedModel</code></td></tr>
+    <tr><td>Streaming report tokens</td><td>RTK Query cache</td><td>Patched in real time via SSE</td></tr>
+    <tr><td>Export job status</td><td>RTK Query polling</td><td><code>GET /api/status/:id</code> every 2s</td></tr>
+    <tr><td>Auth token</td><td>Redux + localStorage</td><td>JWT, refreshed on expiry</td></tr>
+    <tr><td>Chat history</td><td>RTK Query + PostgreSQL</td><td>Persisted per session</td></tr>
+  </table>
+
+  <!-- ─── AUTH ──────────────────────────────────────── -->
+  <h2 id="auth">12. Auth &amp; Rate Limiting</h2>
+
+  <div class="layer-card layer-teal">
+    <h3>JWT authentication</h3>
+    <p>Every request to FastAPI carries a <code>Bearer</code> JWT in the <code>Authorization</code> header. The <code>get_current_user</code> dependency verifies the signature, checks expiry, and returns the user object. Next.js Route Handlers attach the token from the Redux store to all outgoing requests.</p>
+    <h3>Redis token-bucket rate limiter</h3>
+    <pre><code># middleware/rate_limit.py
+# Atomic Lua script: check + deduct in one round trip
+RATE_LIMIT_SCRIPT = """
+local key    = KEYS[1]
+local limit  = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local cur = redis.call('INCR', key)
+if cur == 1 then redis.call('EXPIRE', key, window) end
+if cur > limit then return 0 end
+return 1
+"""
+# Default limits: 60 RPM per user, 100K input tokens/min
+</code></pre>
+  </div>
+
+  <!-- ─── DOCKER ──────────────────────────────────────── -->
+  <h2 id="docker">13. Docker Compose Setup</h2>
+  <pre><code># docker-compose.yml
+version: "3.9"
+services:
+  frontend:
+    build: ./frontend
+    ports: ["3000:3000"]
+    environment:
+      - NEXT_PUBLIC_API_URL=http://backend:8000
+    depends_on: [backend]
+
+  backend:
+    build: ./backend
+    ports: ["8000:8000"]
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - REDIS_URL=redis://redis:6379
+      - POSTGRES_URL=postgresql://user:pass@postgres:5432/aidb
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_KEY=${MINIO_KEY}
+      - MINIO_SECRET=${MINIO_SECRET}
+    depends_on: [redis, postgres, minio]
+
+  worker:
+    build: ./worker
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - MINIO_ENDPOINT=minio:9000
+    depends_on: [redis, minio]
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: aidb
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: pass
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    ports: ["9000:9000", "9001:9001"]
+    environment:
+      - MINIO_ROOT_USER=${MINIO_KEY}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET}
+    volumes: ["miniodata:/data"]
+
+volumes:
+  pgdata:
+  miniodata:</code></pre>
+
+  <!-- ─── OBSERVABILITY ──────────────────────────────────────── -->
+  <h2 id="observability">14. Observability</h2>
+  <div class="layer-card layer-green">
+    <div class="grid2" style="margin:0">
+      <div>
+        <h4>OpenTelemetry</h4>
+        <p>Every LangGraph node execution is wrapped in an OTel span. Spans carry: agent name, model used, input/output token count, latency, and error state. Exported to Jaeger for distributed tracing.</p>
+      </div>
+      <div>
+        <h4>LangSmith</h4>
+        <p>All LangChain calls are traced in LangSmith for prompt debugging, token cost analytics, and output quality review. Set <code>LANGCHAIN_TRACING_V2=true</code> in env.</p>
+      </div>
+      <div>
+        <h4>Prometheus metrics</h4>
+        <p>FastAPI exposes <code>/metrics</code>. Tracked: requests/sec, SSE connection duration, token throughput, queue depth, export latency.</p>
+      </div>
+      <div>
+        <h4>Error handling</h4>
+        <p>Gemini 429 (quota exceeded) triggers exponential backoff with up to 5 retries. All unhandled exceptions are captured, SSE stream sends <code>{"error": "..."}</code> frame to browser.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── ENV ──────────────────────────────────────── -->
+  <h2 id="env">15. Environment Variables</h2>
+  <table>
+    <tr><th>Variable</th><th>Service</th><th>Description</th></tr>
+    <tr><td><code>GEMINI_API_KEY</code></td><td>backend</td><td>Google AI Studio API key</td></tr>
+    <tr><td><code>REDIS_URL</code></td><td>backend, worker</td><td>Redis connection string</td></tr>
+    <tr><td><code>POSTGRES_URL</code></td><td>backend</td><td>PostgreSQL DSN</td></tr>
+    <tr><td><code>MINIO_ENDPOINT</code></td><td>backend, worker</td><td>MinIO host:port</td></tr>
+    <tr><td><code>MINIO_KEY</code></td><td>backend, worker</td><td>MinIO access key</td></tr>
+    <tr><td><code>MINIO_SECRET</code></td><td>backend, worker</td><td>MinIO secret key</td></tr>
+    <tr><td><code>JWT_SECRET</code></td><td>backend</td><td>JWT signing secret</td></tr>
+    <tr><td><code>LANGCHAIN_API_KEY</code></td><td>backend</td><td>LangSmith API key (optional)</td></tr>
+    <tr><td><code>NEXT_PUBLIC_API_URL</code></td><td>frontend</td><td>Backend base URL</td></tr>
+  </table>
+
+  <!-- ─── API REF ──────────────────────────────────────── -->
+  <h2 id="api-ref">16. API Reference</h2>
+  <table>
+    <tr><th>Method</th><th>Endpoint</th><th>Description</th></tr>
+    <tr><td><span class="badge badge-blue">GET</span></td><td><code>/api/generate</code></td><td>SSE stream — params: <code>prompt</code>, <code>model</code>, <code>thread_id</code></td></tr>
+    <tr><td><span class="badge badge-coral">POST</span></td><td><code>/api/export</code></td><td>Trigger async export — body: <code>{ report_id, format }</code></td></tr>
+    <tr><td><span class="badge badge-blue">GET</span></td><td><code>/api/status/:id</code></td><td>Poll export job status</td></tr>
+    <tr><td><span class="badge badge-coral">POST</span></td><td><code>/api/auth/login</code></td><td>Returns JWT access token</td></tr>
+    <tr><td><span class="badge badge-blue">GET</span></td><td><code>/api/reports</code></td><td>List user's saved reports</td></tr>
+    <tr><td><span class="badge badge-blue">GET</span></td><td><code>/api/reports/:id</code></td><td>Fetch a specific report</td></tr>
+    <tr><td><span class="badge badge-amber">DELETE</span></td><td><code>/api/reports/:id</code></td><td>Delete report + MinIO objects</td></tr>
+    <tr><td><span class="badge badge-blue">GET</span></td><td><code>/api/models</code></td><td>List available Gemini models</td></tr>
+    <tr><td><span class="badge badge-blue">GET</span></td><td><code>/metrics</code></td><td>Prometheus metrics endpoint</td></tr>
+  </table>
+
+  <hr/>
+  <p style="font-size:13px;color:var(--dim);">Generated for internal use · Next.js 14 + Python FastAPI + LangGraph + Gemini + MinIO stack · v1.0</p>
+</main>
+</div>
+</body>
+</html>
