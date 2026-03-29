@@ -6,71 +6,370 @@ on:
   pull_request:
     branches: [main]
 
+# Cancel any in-progress run for the same branch/PR so pushes don't queue up
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Minimal default permissions — jobs that need more declare it explicitly
+permissions:
+  contents: read
+
+# ─────────────────────────────────────────────────────────────
+# SHARED DEFAULTS
+# ─────────────────────────────────────────────────────────────
+defaults:
+  run:
+    shell: bash
+
+# ─────────────────────────────────────────────────────────────
+# JOB 1 — BACKEND LINT
+# Runs immediately on trigger, in parallel with frontend-lint
+# and infra-validate.
+# ─────────────────────────────────────────────────────────────
 jobs:
-  backend:
+  backend-lint:
+    name: "Backend / lint & type-check"
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: backend
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
         with:
           version: "latest"
+          enable-cache: true           # uv's own ~/.cache/uv caching
 
-      - name: Set up Python
-        run: uv python install 3.14
+      - name: Set up Python 3.12
+        # 3.14 is pre-release; use 3.12 (stable) unless you explicitly need 3.14
+        run: uv python install 3.12
 
       - name: Install dependencies
-        run: uv sync --all-extras
+        run: uv sync --all-extras --frozen  # --frozen ensures lock file is respected
 
-      - name: Ruff
-        run: uv run ruff check .
+      - name: Ruff — lint
+        run: uv run ruff check . --output-format=github
 
-      - name: Pytest
-        run: uv run pytest
+      - name: Ruff — format check
+        run: uv run ruff format --check .
 
-      - name: Validate docker-compose
-        working-directory: .
-        run: docker compose config -q
+      - name: Pyright — type check
+        run: uv run pyright
+        continue-on-error: false
 
-  frontend:
+  # ─────────────────────────────────────────────────────────────
+  # JOB 2 — BACKEND TEST
+  # Depends on backend-lint. Runs pytest with coverage.
+  # ─────────────────────────────────────────────────────────────
+  backend-test:
+    name: "Backend / pytest"
+    runs-on: ubuntu-latest
+    needs: backend-lint          # only run if lint passes
+    defaults:
+      run:
+        working-directory: backend
+
+    # Service containers (available at localhost inside the job)
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      postgres:
+        image: postgres:16-alpine
+        ports: ["5432:5432"]
+        env:
+          POSTGRES_DB: testdb
+          POSTGRES_USER: testuser
+          POSTGRES_PASSWORD: testpass
+        options: >-
+          --health-cmd "pg_isready -U testuser"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      # Test environment — never real secrets, always dummies
+      DATABASE_URL: postgresql://testuser:testpass@localhost:5432/testdb
+      REDIS_URL: redis://localhost:6379
+      GEMINI_API_KEY: dummy-key-for-tests    # tests must mock the Gemini client
+      MINIO_ENDPOINT: localhost:9000
+      MINIO_KEY: minioadmin
+      MINIO_SECRET: minioadmin
+      JWT_SECRET: test-jwt-secret-not-for-production
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+          enable-cache: true
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --all-extras --frozen
+
+      - name: Run pytest with coverage
+        run: |
+          uv run pytest \
+            --cov=. \
+            --cov-report=xml:coverage.xml \
+            --cov-report=term-missing \
+            --junitxml=junit.xml \
+            -v
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+          retention-days: 7
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-junit
+          path: backend/junit.xml
+          retention-days: 7
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 3 — FRONTEND LINT
+  # Runs in parallel with backend-lint and infra-validate.
+  # ─────────────────────────────────────────────────────────────
+  frontend-lint:
+    name: "Frontend / lint & format"
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: frontend
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --prefer-offline
 
-      - name: Lint
-        run: npm run lint
+      - name: ESLint
+        run: npm run lint -- --max-warnings=0
 
-      - name: Format check
+      - name: Prettier — format check
         run: npm run format:check
 
+  # ─────────────────────────────────────────────────────────────
+  # JOB 4 — FRONTEND TEST
+  # Depends on frontend-lint. Runs Vitest unit tests.
+  # ─────────────────────────────────────────────────────────────
+  frontend-test:
+    name: "Frontend / unit tests (Vitest)"
+    runs-on: ubuntu-latest
+    needs: frontend-lint
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline
+
       - name: Unit tests
-        run: npm run test
+        run: npm run test -- --reporter=verbose --coverage
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          retention-days: 7
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 5 — FRONTEND BUILD
+  # Depends on frontend-test AND infra-validate passing.
+  # Uploads the Next.js build artifact for the E2E job to reuse.
+  # ─────────────────────────────────────────────────────────────
+  frontend-build:
+    name: "Frontend / Next.js build"
+    runs-on: ubuntu-latest
+    needs: [frontend-test, infra-validate]
+    defaults:
+      run:
+        working-directory: frontend
+
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:8000   # placeholder for build-time env
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline
+
+      # Cache the Next.js build cache between runs for faster rebuilds
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: |
+            frontend/.next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}-${{ hashFiles('frontend/src/**') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}-
+            nextjs-${{ runner.os }}-
 
       - name: Build
         run: npm run build
 
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nextjs-build
+          path: |
+            frontend/.next/
+            frontend/public/
+          retention-days: 1    # only needed for the E2E job in this run
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 6 — INFRA VALIDATE
+  # Independent job — runs in parallel with both lint jobs.
+  # Validates docker-compose before any build job runs.
+  # ─────────────────────────────────────────────────────────────
+  infra-validate:
+    name: "Infra / docker-compose validate"
+    runs-on: ubuntu-latest
+    # No working-directory override — operates from repo root
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose syntax
+        run: docker compose config -q
+
+      - name: Check compose services are named correctly
+        # Smoke-test that the expected services exist in the config output
+        run: |
+          docker compose config --services | sort > actual.txt
+          printf "backend\nfrontend\nminio\npostgres\nredis\nworker\n" | sort > expected.txt
+          diff expected.txt actual.txt || {
+            echo "docker-compose services do not match expected list"
+            cat actual.txt
+            exit 1
+          }
+
+  # ─────────────────────────────────────────────────────────────
+  # JOB 7 — E2E TESTS (PLAYWRIGHT)
+  # Depends on frontend-build and backend-test both passing.
+  # Downloads the pre-built Next.js artifact — no rebuild needed.
+  # ─────────────────────────────────────────────────────────────
+  e2e:
+    name: "E2E / Playwright (Chromium)"
+    runs-on: ubuntu-latest
+    needs: [frontend-build, backend-test]
+    defaults:
+      run:
+        working-directory: frontend
+
+    env:
+      CI: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Point E2E tests at the locally started dev server
+      PLAYWRIGHT_BASE_URL: http://localhost:3000
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline
+
+      # Reuse the artifact from frontend-build — skip rebuilding
+      - name: Download Next.js build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: nextjs-build
+          path: frontend/
+
+      # Cache Playwright browser binaries so we don't re-download each run
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+
       - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install chromium --with-deps
 
-      - name: E2E tests
+      - name: Install Playwright system deps only (cache hit)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Run E2E tests
         run: npm run test:e2e
-        env:
-          CI: true
+
+      - name: Upload Playwright report
+        if: always()   # upload even on failure so you can inspect traces
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: frontend/playwright-report/
+          retention-days: 7
+
+      - name: Upload Playwright traces (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: frontend/test-results/
+          retention-days: 7
